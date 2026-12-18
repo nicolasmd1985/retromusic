@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>SpotDL Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Saltar al contenido principal</a>
+
+  <!-- Centralized polite live region for non-intrusive status updates -->
+  <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18V5l12-2v13"></path>
+            <circle cx="6" cy="18" r="3"></circle>
+            <circle cx="18" cy="16" r="3"></circle>
+          </svg>
+        </span>
+        <div>
+          <h1 class="brand-title">SpotDL Studio</h1>
+          <p class="brand-subtitle">Interfaz web local sobre spotdl</p>
+        </div>
+      </div>
+
+      <div class="status-strip" aria-label="Estado del sistema">
+        <div id="pill-spotdl" class="status-pill status-loading" title="Estado de spotdl">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-label">spotdl: verificando…</span>
+        </div>
+        <div id="pill-ffmpeg" class="status-pill status-loading" title="Estado de ffmpeg">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-label">ffmpeg: verificando…</span>
+        </div>
+        <div id="pill-ws" class="status-pill status-loading" title="Conexión en tiempo real">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-label">Conectando…</span>
+        </div>
+        <button type="button" id="btn-refresh-health" class="btn btn-ghost btn-sm" aria-label="Volver a verificar dependencias del sistema">
+          Verificar
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container" tabindex="-1">
+    <!-- Missing / broken tool alert banner -->
+    <section id="health-alert" class="alert-banner" role="alert" hidden>
+      <div class="alert-icon" aria-hidden="true">!</div>
+      <div class="alert-body">
+        <h2 class="alert-title">Faltan herramientas del sistema o requieren reparación</h2>
+        <div id="health-alert-details" class="alert-details"></div>
+      </div>
+    </section>
+
+    <!-- Main 2-column studio grid -->
+    <div class="studio-grid">
+      <!-- Left Column: Download Composer -->
+      <section class="card composer-card" aria-labelledby="composer-heading">
+        <div class="card-header">
+          <div>
+            <h2 id="composer-heading">Nueva descarga</h2>
+            <p class="card-subtitle">Pega enlaces de Spotify (canción, álbum o playlist) o escribe búsquedas por texto.</p>
+          </div>
+          <span id="query-count-badge" class="badge">0 elementos</span>
+        </div>
+
+        <form id="download-form" class="download-form" novalidate>
+          <div class="field">
+            <label for="queries-input">Enlaces de Spotify o búsquedas (uno por línea)</label>
+            <p id="queries-hint" class="field-hint">
+              Ejemplo: <code>https://open.spotify.com/track/...</code> o <code>Korn Blind</code>. Cada línea se encola individualmente.
+            </p>
+            <textarea
+              id="queries-input"
+              name="queries"
+              rows="5"
+              required
+              aria-describedby="queries-hint"
+              placeholder="https://open.spotify.com/track/...&#10;Korn Blind&#10;https://open.spotify.com/playlist/..."
+            ></textarea>
+          </div>
+
+          <div class="field">
+            <label for="output-dir-input">Carpeta de destino</label>
+            <p id="output-dir-hint" class="field-hint">
+              Por defecto <code>~/Music/spotdl</code>. Se creará automáticamente si aún no existe.
+            </p>
+            <div class="path-picker-row">
+              <input
+                type="text"
+                id="output-dir-input"
+                name="output_dir"
+                required
+                aria-describedby="output-dir-hint"
+                autocomplete="off"
+                spellcheck="false"
+              >
+              <button type="button" id="btn-browse-dir" class="btn btn-secondary">
+                Explorar
+              </button>
+            </div>
+          </div>
+
+          <div class="options-grid">
+            <div class="field">
+              <label for="format-select">Formato de audio</label>
+              <select id="format-select" name="audio_format">
+                <option value="mp3">mp3</option>
+                <option value="m4a">m4a</option>
+                <option value="flac">flac</option>
+                <option value="opus">opus</option>
+                <option value="wav">wav</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="bitrate-select">Bitrate</label>
+              <select id="bitrate-select" name="bitrate">
+                <option value="128k">128k</option>
+                <option value="192k">192k</option>
+                <option value="256k">256k</option>
+                <option value="320k" selected>320k</option>
+              </select>
+            </div>
+          </div>
+
+          <p id="lossless-note" class="field-hint note-subtle" hidden>
+            Nota: los formatos sin pérdida (FLAC/WAV) conservan la calidad original sin compresión de bitrate constante.
+          </p>
+
+          <div class="field">
+            <label for="template-select">Estructura de carpetas (<code>--output</code>)</label>
+            <select id="template-select" name="template_key" aria-describedby="template-preview">
+              <option value="flat">Todo en la misma carpeta — {title}.{output-ext}</option>
+              <option value="artist_album">Por Artista / Álbum — {artist}/{album}/{track-number} - {title}.{output-ext}</option>
+              <option value="playlist">Por Playlist — {list-name}/{title}.{output-ext}</option>
+            </select>
+            <p id="template-preview" class="code-preview"></p>
+          </div>
+
+          <div class="checkbox-group">
+            <label for="skip-existing-checkbox" class="checkbox-label">
+              <input type="checkbox" id="skip-existing-checkbox" name="skip_existing" checked>
+              <span>Omitir archivos existentes (<code>--overwrite skip</code>)</span>
+            </label>
+
+            <label for="generate-lrc-checkbox" class="checkbox-label">
+              <input type="checkbox" id="generate-lrc-checkbox" name="generate_lrc">
+              <span>Guardar letras sincronizadas <code>.lrc</code> (<code>--generate-lrc</code>)</span>
+            </label>
+
+            <label for="fetch-albums-checkbox" class="checkbox-label">
+              <input type="checkbox" id="fetch-albums-checkbox" name="fetch_albums" aria-describedby="fetch-albums-hint">
+              <span>Descargar álbum completo de cada canción (<code>--fetch-albums</code>)</span>
+            </label>
+            <p id="fetch-albums-hint" class="field-hint checkbox-hint" hidden>
+              Además de la canción consultada, descarga todas las pistas de su álbum en Spotify. Sugerencia: combínalo con la plantilla <strong>Por Artista / Álbum</strong>.
+            </p>
+            <p id="playlist-album-warning" class="field-hint warn-subtle" hidden>
+              Aviso: detectamos un enlace de playlist con <code>--fetch-albums</code> activo. Esto intentará descargar el álbum completo de cada canción de la lista y aumenta el riesgo de límite temporal (429).
+            </p>
+          </div>
+
+          <fieldset class="protection-box">
+            <legend>Protección anti-bloqueo y anonimato</legend>
+            <div class="protection-badges">
+              <span class="badge badge-ok">Anónimo · Sin cuenta ni cookies</span>
+              <span class="badge badge-subtle">Auto-pausa ante 429 / anti-bot</span>
+            </div>
+
+            <div class="field">
+              <label for="safety-profile-select">Ritmo de descarga y pausas preventivas</label>
+              <select id="safety-profile-select" name="safety_profile" aria-describedby="safety-profile-desc">
+                <option value="safe">Seguro (Recomendado)</option>
+                <option value="ultra_safe">Ultra cauteloso (Máxima protección)</option>
+                <option value="normal">Normal (Sin pausas extra)</option>
+              </select>
+              <p id="safety-profile-desc" class="field-hint"></p>
+            </div>
+
+            <div class="field">
+              <label for="proxy-url-input">Proxy HTTP/HTTPS opcional (para ocultar tu IP)</label>
+              <p id="proxy-url-hint" class="field-hint">
+                Opcional. Ej.: <code>http://127.0.0.1:8118</code> (Privoxy/Tor o proxy local). Si usas una VPN en Linux, todo el tráfico ya sale por tu VPN sin configurar nada aquí.
+              </p>
+              <input
+                type="text"
+                id="proxy-url-input"
+                name="proxy_url"
+                aria-describedby="proxy-url-hint"
+                placeholder="http://127.0.0.1:8118"
+                autocomplete="off"
+                spellcheck="false"
+              >
+            </div>
+          </fieldset>
+
+          <div id="form-error" class="inline-error" role="alert" hidden></div>
+
+          <div class="form-actions">
+            <button type="submit" id="btn-enqueue" class="btn btn-primary btn-lg">
+              Encolar descarga
+            </button>
+            <button type="button" id="btn-clear-input" class="btn btn-ghost">
+              Limpiar texto
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Right Column: Queue & Live Console -->
+      <div class="right-stack">
+        <section class="card queue-card" aria-labelledby="queue-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="queue-heading">Cola de descargas</h2>
+              <p class="card-subtitle">Seguimiento en vivo de tareas activas y recientes.</p>
+            </div>
+            <div class="queue-counters" aria-label="Resumen de cola">
+              <span id="counter-active" class="badge badge-info">0 activas</span>
+              <span id="counter-queued" class="badge">0 en cola</span>
+              <button type="button" id="btn-toggle-pause" class="btn btn-secondary btn-sm">
+                Pausar cola
+              </button>
+            </div>
+          </div>
+
+          <div id="queue-protection-banner" class="queue-banner" role="status" hidden>
+            <div class="queue-banner-content">
+              <strong id="queue-banner-title">Enfriamiento preventivo</strong>
+              <p id="queue-banner-text" class="queue-banner-text"></p>
+            </div>
+            <div class="queue-banner-right">
+              <span id="queue-countdown" class="queue-countdown" hidden>00:00</span>
+              <button type="button" id="btn-banner-resume" class="btn btn-primary btn-sm" hidden>
+                Reanudar
+              </button>
+            </div>
+          </div>
+
+          <ul id="queue-list" class="queue-list scroller" aria-label="Tareas en cola">
+            <li class="empty-state">No hay descargas activas o recientes todavía.</li>
+          </ul>
+        </section>
+
+        <section class="card console-card" aria-labelledby="console-heading">
+          <div class="card-header console-header">
+            <div class="console-title-wrap">
+              <h2 id="console-heading">Consola en vivo</h2>
+              <span id="console-filter-badge" class="badge badge-subtle" hidden></span>
+            </div>
+            <div class="console-controls">
+              <button type="button" id="btn-reset-log-filter" class="btn btn-ghost btn-sm" hidden>
+                Ver todos
+              </button>
+              <label for="autoscroll-checkbox" class="checkbox-label checkbox-compact">
+                <input type="checkbox" id="autoscroll-checkbox" checked>
+                <span>Auto-scroll</span>
+              </label>
+              <button type="button" id="btn-clear-console" class="btn btn-ghost btn-sm">
+                Limpiar
+              </button>
+            </div>
+          </div>
+
+          <div
+            id="console-output"
+            class="console-output scroller"
+            role="log"
+            aria-live="off"
+            aria-label="Salida de spotdl en tiempo real"
+            tabindex="0"
+          >
+            <div class="log-line log-system">
+              <span class="log-time">--:--:--</span>
+              <span class="log-text">Consola lista. Encola una canción, álbum o playlist para ver la salida de spotdl aquí.</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Album Catalog Batch Manager (for huge playlists) -->
+    <section class="card catalog-card" aria-labelledby="catalog-heading">
+      <div class="card-header">
+        <div>
+          <h2 id="catalog-heading">Catálogo de álbumes por lotes (Playlists grandes)</h2>
+          <p class="card-subtitle">
+            Extrae y deduplica todos los álbumes únicos de una playlist una sola vez y descárgalos en tandas seguras a lo largo de varios días.
+          </p>
+        </div>
+        <div class="catalog-stats-pills" aria-label="Resumen del catálogo">
+          <span id="cat-stat-total" class="badge">0 álbumes</span>
+          <span id="cat-stat-pending" class="badge badge-info">0 pendientes</span>
+          <span id="cat-stat-completed" class="badge badge-ok">0 completados</span>
+          <span id="cat-stat-priority" class="badge badge-subtle">0 con 3+ temas</span>
+        </div>
+      </div>
+
+      <div class="catalog-progress-row">
+        <label for="catalog-progress" class="visually-hidden">Progreso total del catálogo de álbumes</label>
+        <progress id="catalog-progress" value="0" max="100"></progress>
+        <span id="catalog-progress-label" class="catalog-progress-label">0 / 0 completados</span>
+      </div>
+
+      <form id="catalog-import-form" class="catalog-import-bar" novalidate>
+        <label for="catalog-playlist-input" class="visually-hidden">Enlace de playlist de Spotify para extraer álbumes</label>
+        <input
+          type="text"
+          id="catalog-playlist-input"
+          placeholder="Pega el enlace de tu playlist de Spotify (https://open.spotify.com/playlist/...)"
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <button type="submit" id="btn-import-playlist" class="btn btn-primary">
+          Extraer álbumes
+        </button>
+        <button type="button" id="btn-import-file" class="btn btn-secondary">
+          Importar CSV / .spotdl
+        </button>
+        <input
+          type="file"
+          id="catalog-file-input"
+          accept=".csv,.spotdl,.json"
+          class="visually-hidden"
+          aria-label="Seleccionar archivo CSV de Exportify o .spotdl"
+        >
+      </form>
+
+      <div id="catalog-feedback" class="inline-success" role="status" hidden></div>
+      <div id="catalog-error" class="inline-error" role="alert" hidden></div>
+
+      <div class="catalog-toolbar">
+        <div class="catalog-filters">
+          <label for="cat-filter-status" class="visually-hidden">Filtrar catálogo por estado</label>
+          <select id="cat-filter-status" class="select-sm" aria-label="Filtrar catálogo por estado">
+            <option value="pending" selected>Pendientes</option>
+            <option value="all">Todos los estados</option>
+            <option value="queued">En cola</option>
+            <option value="downloading">Descargando</option>
+            <option value="completed">Completados</option>
+            <option value="error">Con error</option>
+            <option value="skipped">Omitidos</option>
+          </select>
+
+          <label for="cat-filter-min-hits" class="visually-hidden">Filtrar por cantidad mínima de canciones en la playlist</label>
+          <select id="cat-filter-min-hits" class="select-sm" aria-label="Canciones mínimas en la playlist">
+            <option value="1">Todos (1+ tema)</option>
+            <option value="2">2+ temas en playlist</option>
+            <option value="3">3+ temas (Prioridad alta)</option>
+            <option value="4">4+ temas (Favoritos)</option>
+          </select>
+
+          <label for="cat-sort-by" class="visually-hidden">Ordenar álbumes</label>
+          <select id="cat-sort-by" class="select-sm" aria-label="Ordenar catálogo">
+            <option value="hits_desc" selected>Más temas en playlist</option>
+            <option value="artist_asc">Artista (A–Z)</option>
+            <option value="year_desc">Año (más recientes)</option>
+            <option value="album_asc">Álbum (A–Z)</option>
+          </select>
+
+          <label for="cat-exclude-various" class="checkbox-label checkbox-compact">
+            <input type="checkbox" id="cat-exclude-various">
+            <span>Ocultar Various Artists</span>
+          </label>
+
+          <label for="cat-search-input" class="visually-hidden">Buscar artista o álbum</label>
+          <input
+            type="text"
+            id="cat-search-input"
+            class="input-sm"
+            placeholder="Buscar artista o álbum…"
+            autocomplete="off"
+          >
+        </div>
+
+        <div class="catalog-batch-actions">
+          <label for="cat-batch-size" class="batch-size-label">Tanda:</label>
+          <select id="cat-batch-size" class="select-sm" aria-label="Cantidad de álbumes por tanda">
+            <option value="5">5 álbumes</option>
+            <option value="10">10 álbumes</option>
+            <option value="15" selected>15 álbumes</option>
+            <option value="20">20 álbumes</option>
+            <option value="30">30 álbumes</option>
+          </select>
+          <button type="button" id="btn-enqueue-batch" class="btn btn-secondary btn-sm">
+            Encolar siguientes 15 álbumes
+          </button>
+          <button type="button" id="btn-clear-catalog" class="btn btn-ghost btn-sm">
+            Vaciar catálogo
+          </button>
+        </div>
+      </div>
+
+      <div id="catalog-auto-bar" class="catalog-auto-bar">
+        <div class="catalog-auto-info">
+          <strong class="catalog-auto-title">Modo desatendido (descargar todo automáticamente)</strong>
+          <p id="catalog-auto-status" class="field-hint">
+            Descarga todos los álbumes pendientes que coincidan con tus filtros actuales uno por uno, descansando automáticamente al terminar cada tanda.
+          </p>
+        </div>
+        <div class="catalog-auto-controls">
+          <label for="cat-cycle-rest" class="batch-size-label">Descanso cada tanda:</label>
+          <select id="cat-cycle-rest" class="select-sm" aria-label="Minutos de descanso largo tras cada tanda">
+            <option value="5">5 min</option>
+            <option value="10" selected>10 min (Recomendado)</option>
+            <option value="15">15 min</option>
+            <option value="20">20 min</option>
+            <option value="30">30 min</option>
+          </select>
+          <button type="button" id="btn-auto-start" class="btn btn-primary btn-sm">
+            Descargar todo automáticamente
+          </button>
+          <button type="button" id="btn-auto-stop" class="btn btn-danger btn-sm" hidden>
+            Detener automático
+          </button>
+        </div>
+      </div>
+
+      <div tabindex="0" role="region" aria-labelledby="catalog-table-caption" class="table-wrapper scroller">
+        <table class="history-table catalog-table">
+          <caption id="catalog-table-caption" class="visually-hidden">Catálogo de álbumes únicos para descarga por lotes</caption>
+          <thead>
+            <tr>
+              <th scope="col">Artista</th>
+              <th scope="col">Álbum</th>
+              <th scope="col">Año</th>
+              <th scope="col">En playlist</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="catalog-tbody">
+            <tr>
+              <td colspan="6" class="empty-cell">
+                Pega el enlace de una playlist de Spotify o importa un CSV de Exportify para construir tu catálogo de álbumes.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="catalog-pagination" class="catalog-pagination" hidden>
+        <span id="catalog-page-info" class="field-hint"></span>
+        <div class="header-actions">
+          <button type="button" id="btn-cat-prev" class="btn btn-ghost btn-sm">Anterior</button>
+          <button type="button" id="btn-cat-next" class="btn btn-ghost btn-sm">Siguiente</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Audio Player & Destination Folder Preview -->
+    <section class="card player-card" aria-labelledby="player-heading">
+      <div class="card-header">
+        <div>
+          <h2 id="player-heading">Biblioteca y reproductor integrado</h2>
+          <p class="card-subtitle">
+            Archivos de audio en: <code id="player-dir-label" class="path-code">—</code>
+          </p>
+        </div>
+        <div class="header-actions">
+          <span id="audio-count-badge" class="badge">0 pistas</span>
+          <button type="button" id="btn-refresh-audio" class="btn btn-secondary btn-sm">
+            Actualizar pistas
+          </button>
+        </div>
+      </div>
+
+      <div class="now-playing-bar">
+        <div class="now-playing-meta">
+          <span class="now-playing-label">Reproduciendo ahora</span>
+          <div id="now-playing-title" class="now-playing-title">Selecciona una pista para previsualizar</div>
+        </div>
+        <div class="player-controls-row">
+          <button type="button" id="btn-prev-track" class="btn btn-ghost btn-sm" disabled aria-label="Pista anterior">
+            Anterior
+          </button>
+          <audio id="audio-player" controls preload="metadata" aria-label="Reproductor de audio integrado"></audio>
+          <button type="button" id="btn-next-track" class="btn btn-ghost btn-sm" disabled aria-label="Pista siguiente">
+            Siguiente
+          </button>
+        </div>
+      </div>
+
+      <ul id="audio-file-list" class="audio-list scroller" aria-label="Archivos de audio en la carpeta de destino">
+        <li class="empty-state">Aún no se encontraron archivos de audio en esta carpeta.</li>
+      </ul>
+    </section>
+
+    <!-- Persistent Download History -->
+    <section class="card history-card" aria-labelledby="history-heading">
+      <div class="card-header">
+        <div>
+          <h2 id="history-heading">Historial persistente</h2>
+          <p class="card-subtitle">Registro local guardado en SQLite con las descargas realizadas y sus parámetros.</p>
+        </div>
+        <div class="header-actions">
+          <label for="history-filter" class="visually-hidden">Filtrar historial por estado</label>
+          <select id="history-filter" class="select-sm" aria-label="Filtrar historial por estado">
+            <option value="all">Todos los estados</option>
+            <option value="completed">Completados</option>
+            <option value="downloading">Descargando</option>
+            <option value="queued">En cola</option>
+            <option value="error">Con error</option>
+            <option value="cancelled">Cancelados</option>
+          </select>
+          <button type="button" id="btn-clear-history" class="btn btn-ghost btn-sm">
+            Limpiar finalizados
+          </button>
+        </div>
+      </div>
+
+      <div tabindex="0" role="region" aria-labelledby="history-table-caption" class="table-wrapper scroller">
+        <table class="history-table">
+          <caption id="history-table-caption" class="visually-hidden">Historial de descargas de SpotDL Studio</caption>
+          <thead>
+            <tr>
+              <th scope="col">Fecha</th>
+              <th scope="col">Enlace / Consulta</th>
+              <th scope="col">Formato</th>
+              <th scope="col">Plantilla</th>
+              <th scope="col">Carpeta</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody">
+            <tr>
+              <td colspan="7" class="empty-cell">No hay registros en el historial todavía.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Native Modal Dialog for Interactive Folder Picker -->
+  <dialog id="fs-modal" class="fs-dialog" closedby="any" aria-labelledby="fs-modal-title">
+    <div class="dialog-header">
+      <h1 id="fs-modal-title">Seleccionar carpeta de destino</h1>
+      <button type="button" id="fs-close-btn" class="btn btn-ghost btn-sm" aria-label="Cerrar explorador">
+        Cerrar
+      </button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="fs-quick-bar">
+        <span class="fs-section-label">Accesos rápidos y unidades</span>
+        <div id="fs-quick-list" class="fs-quick-list"></div>
+      </div>
+
+      <div class="fs-nav-bar">
+        <button type="button" id="fs-up-btn" class="btn btn-secondary btn-sm" autofocus>
+          ↑ Subir
+        </button>
+        <code id="fs-current-path" class="fs-current-path">—</code>
+        <label for="fs-show-hidden" class="checkbox-label checkbox-compact">
+          <input type="checkbox" id="fs-show-hidden">
+          <span>Ocultas</span>
+        </label>
+      </div>
+
+      <form id="fs-mkdir-form" class="fs-mkdir-row" novalidate>
+        <label for="fs-new-folder-input" class="visually-hidden">Nombre de nueva subcarpeta</label>
+        <input
+          type="text"
+          id="fs-new-folder-input"
+          placeholder="Crear nueva subcarpeta aquí…"
+          maxlength="128"
+          autocomplete="off"
+        >
+        <button type="submit" id="fs-mkdir-btn" class="btn btn-secondary btn-sm">
+          + Nueva carpeta
+        </button>
+      </form>
+
+      <div id="fs-error" class="inline-error" role="alert" hidden></div>
+
+      <ul id="fs-dir-list" class="fs-dir-list scroller" aria-label="Subcarpetas disponibles">
+        <li class="empty-state">Cargando carpetas…</li>
+      </ul>
+    </div>
+
+    <div class="dialog-footer">
+      <button type="button" id="fs-cancel-btn" class="btn btn-ghost">Cancelar</button>
+      <button type="button" id="fs-select-btn" class="btn btn-primary">
+        Seleccionar esta carpeta
+      </button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
